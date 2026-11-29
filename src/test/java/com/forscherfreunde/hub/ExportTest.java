@@ -42,32 +42,53 @@ class ExportTest {
     }
 
     @Test
-    void codeProjectWithoutBuildOutputButWithTestWorlds() throws IOException {
+    void codeCampExportsOnlyBuiltModAndOwnResources() throws IOException {
+        // Vorlage auf dem Laptop
+        Path tplRes = AppPaths.codeTemplates().resolve("CampMinecraftMods/src/main/resources");
+        write(tplRes.resolve("assets/forscherfreundemod/textures/item/ruby.png"), "rubin-original");
+        write(tplRes.resolve("assets/forscherfreundemod/textures/item/ruby_sword.png"), "schwert-original");
+        write(tplRes.resolve("assets/forscherfreundemod/lang/de_de.json"), "{}");
+        write(tplRes.resolve("fabric.mod.json"), "{\"id\":\"x\"}");
+
         UserProfile p = new UserProfile("Exporta", Camp.MODS);
         Path m = p.modulePath();
-        write(m.resolve("src/main/java/Mod.java"), "class Mod {}");
+        Path res = m.resolve("src/main/resources");
+        write(m.resolve("src/main/java/net/forscherfreunde/mod/TestMod.java"), "class TestMod {}");
         write(m.resolve("build.gradle"), "plugins {}");
-        write(m.resolve("build/libs/mod.jar"), "x");
-        write(m.resolve(".gradle/cache"), "x");
-        write(m.resolve("run/mods/fabric.jar"), "x");
-        write(m.resolve("run/options.txt"), "x");
         write(m.resolve("run/saves/Testwelt/level.dat"), "welt");
-        write(p.workDir().resolve("Meine Dateien/Bilder/Bild 1.png"), "bild");
+        write(res.resolve("assets/forscherfreundemod/textures/item/ruby.png"), "rubin-original");        // unverändert
+        write(res.resolve("assets/forscherfreundemod/textures/item/ruby_sword.png"), "umgefaerbt");      // verändert
+        write(res.resolve("assets/forscherfreundemod/textures/item/smaragd_schwert.png"), "neu");       // neu
+        write(res.resolve("assets/forscherfreundemod/lang/de_de.json"), "{\"item\":\"Smaragdschwert\"}"); // verändert
+        write(res.resolve("fabric.mod.json"), "{\"id\":\"x\"}");                                    // unverändert
+        write(p.workDir().resolve("Meine Dateien/Bilder/skizze.png"), "bild");
+        Path jar = m.resolve("build/libs/camp-minecraft-mods-1.0.0.jar");
+        write(jar, "mod");
+        write(m.resolve("gradle.properties"), "minecraft_version=1.20.2\nloader_version=0.14.24\nfabric_version=0.90.7+1.20.2\n");
 
-        Path zip = ExportService.export(p, stick, Progress.NONE);
-        assertTrue(zip.startsWith(stick.resolve("ForscherFreunde")));
+        assertThrows(IOException.class, () -> ExportService.export(p, stick, Progress.NONE), "ohne gebaute Mod kein Export");
+        Path zip = ExportService.export(p, stick, Progress.NONE, jar);
         assertTrue(zip.getFileName().toString().startsWith("Exporta - Camp Minecraft Mods - "));
-        Set<String> e = entries(zip);
         assertEquals(Set.of("LIESMICH.txt",
-                "CampMinecraftMods/src/main/java/Mod.java",
-                "CampMinecraftMods/build.gradle",
-                "CampMinecraftMods/run/saves/Testwelt/level.dat",
-                "Meine Dateien/Bilder/Bild 1.png"), e);
+                "Mod/camp-minecraft-mods-1.0.0.jar",
+                "Eigene Ressourcen/assets/forscherfreundemod/textures/item/ruby_sword.png",
+                "Eigene Ressourcen/assets/forscherfreundemod/textures/item/smaragd_schwert.png",
+                "Eigene Ressourcen/assets/forscherfreundemod/lang/de_de.json",
+                "Meine Dateien/Bilder/skizze.png"), entries(zip),
+                "kein Quellcode, keine Vorlage, keine Laufzeit – nur Mod und Selbstgemachtes");
+        try (ZipFile z = new ZipFile(zip.toFile())) {
+            String readme = new String(z.getInputStream(z.getEntry("LIESMICH.txt")).readAllBytes());
+            assertTrue(readme.contains("https://fabricmc.net/use/installer/"), readme);
+            assertTrue(readme.contains("https://adoptium.net/temurin/releases/?version=17"), "Java-Link");
+            assertTrue(readme.contains("https://modrinth.com/mod/fabric-api/versions?g=1.20.2"), "Fabric-API-Link");
+            assertTrue(readme.contains("1.20.2"));
+            assertTrue(readme.contains("0.90.7+1.20.2"));
+            assertTrue(readme.contains(".minecraft\\mods"));
+        }
         try (var s = Files.list(zip.getParent())) {
             assertTrue(s.noneMatch(f -> f.toString().endsWith(".part")), "keine halbfertigen Dateien");
         }
-
-        Path second = ExportService.export(p, stick, Progress.NONE);
+        Path second = ExportService.export(p, stick, Progress.NONE, jar);
         assertNotEquals(zip, second, "vorhandene Datei wird nicht überschrieben");
         assertTrue(second.getFileName().toString().endsWith("(2).zip"));
     }
@@ -85,12 +106,24 @@ class ExportTest {
             Path zip = ExportService.export(p, stick, Progress.NONE);
             assertEquals(Set.of("LIESMICH.txt", "Welten/Burg/level.dat", "Welten/Insel/level.dat"), entries(zip));
             try (ZipFile z = new ZipFile(zip.toFile())) {
+                String readme = new String(z.getInputStream(z.getEntry("LIESMICH.txt")).readAllBytes());
+                assertTrue(readme.contains(".minecraft\\saves"), "Anleitung für die Welten");
+            }
+            try (ZipFile z = new ZipFile(zip.toFile())) {
                 assertEquals("neu gebaut", new String(z.getInputStream(z.getEntry("Welten/Burg/level.dat")).readAllBytes()));
             }
             assertTrue(Files.exists(saves.resolve("Insel/level.dat")), "Welten bleiben im Spiel");
         } finally {
             MinecraftWorlds.checkOut(Progress.NONE);
         }
+    }
+
+    @Test
+    void javaVersionForMinecraft() {
+        assertEquals("17", ExportService.javaFor("1.20.2"));
+        assertEquals("21", ExportService.javaFor("1.20.5"));
+        assertEquals("21", ExportService.javaFor("1.21.4"));
+        assertEquals("17", ExportService.javaFor("1.18"));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.forscherfreunde.hub.ui.screens;
 import com.forscherfreunde.hub.model.UserProfile;
 import com.forscherfreunde.hub.service.Background;
 import com.forscherfreunde.hub.service.ExportService;
+import com.forscherfreunde.hub.service.ModBuilder;
 import com.forscherfreunde.hub.service.UsbDrives;
 import com.forscherfreunde.hub.ui.Anim;
 import com.forscherfreunde.hub.ui.AppWindow;
@@ -113,18 +114,25 @@ public final class ExportScreen extends Screen {
     @Override
     public void onShown() {
         Background.run(() -> ExportService.plan(profile), plan -> {
-            if (plan.isEmpty()) {
+            boolean hasProject = profile.isCodeProfile() && java.nio.file.Files.isDirectory(profile.modulePath());
+            if (plan.isEmpty() && !hasProject) {
                 state = State.NOTHING;
                 render(List.of());
                 return;
             }
-            String main = profile.isCodeProfile() ? "dein Projekt"
-                    : plan.worlds() == 1 ? "deine Minecraft-Welt"
-                    : plan.worlds() > 1 ? "deine " + plan.worlds() + " Minecraft-Welten" : null;
-            String mine = plan.myFiles() == 0 ? null
-                    : plan.myFiles() == 1 ? "1 eigene Datei" : plan.myFiles() + " eigene Dateien";
-            what = (main != null && mine != null ? main + " und " + mine : main != null ? main : mine)
-                    + " (" + mb(plan.bytes()) + ")";
+            int extras = plan.ownResources() + plan.myFiles();
+            if (profile.isCodeProfile()) {
+                // Aus rechtlichen Gründen nur die gebaute Mod + eigene Dateien, nicht das Projekt
+                what = "deine fertige Mod" + (extras == 0 ? ""
+                        : extras == 1 ? " und 1 selbst gemachte Datei" : " und " + extras + " selbst gemachte Dateien");
+            } else {
+                String main = plan.worlds() == 1 ? "deine Minecraft-Welt"
+                        : plan.worlds() > 1 ? "deine " + plan.worlds() + " Minecraft-Welten" : null;
+                String mine = plan.myFiles() == 0 ? null
+                        : plan.myFiles() == 1 ? "1 eigene Datei" : plan.myFiles() + " eigene Dateien";
+                what = (main != null && mine != null ? main + " und " + mine : main != null ? main : mine)
+                        + " (" + mb(plan.bytes()) + ")";
+            }
             state = State.WAITING;
             detect();
             poll.start();
@@ -158,25 +166,66 @@ public final class ExportScreen extends Screen {
     private void export(Path root, String name) {
         autoStart = false; // nach einem Versuch nie wieder ungefragt starten
         poll.stop();
-        app.runBusy("Wird auf „" + name + "“ gespeichert …", p -> ExportService.export(profile, root, p), zip -> {
-            state = State.DONE;
-            heading.setText("Gespeichert!");
-            text.setText(html("Deine Datei <b>" + esc(zip.getFileName().toString()) + "</b><br>liegt auf <b>"
-                    + esc(name) + "</b> im Ordner „" + ExportService.FOLDER + "“.<br><br>"
-                    + "Du kannst den USB-Stick jetzt abziehen."));
-            drives.removeAll();
-            other.setVisible(false);
-            finish.setVisible(true);
-            art.show(State.DONE);
-            revalidate();
-            repaint();
-            app.toast("Auf dem USB-Stick gespeichert.");
-        }, e -> {
-            app.error("Speichern hat nicht geklappt", e);
-            state = State.WAITING;
-            poll.start();
-            detect();
+        if (!profile.isCodeProfile()) {
+            write(root, name, null);
+            return;
+        }
+        // Code-Camp: erst die Mod bauen, dann Mod + eigene Ressourcen speichern
+        app.runBusy("Deine Mod wird gebaut und gespeichert …", p -> {
+            Path jar = ModBuilder.build(profile, p);
+            return ExportService.export(profile, root, p, jar);
+        }, zip -> done(zip, name), e -> {
+            if (e instanceof ModBuilder.BuildFailedException bf && bf.existingJar() != null) {
+                String when = java.time.format.DateTimeFormatter.ofPattern("dd.MM. 'um' HH:mm")
+                        .withZone(java.time.ZoneId.systemDefault()).format(lastModified(bf.existingJar()));
+                if (app.confirm("Mod konnte nicht neu gebaut werden", bf.getMessage()
+                        + "\n\nEs gibt aber eine ältere fertige Version deiner Mod vom " + when + ".\n"
+                        + "Soll stattdessen diese gespeichert werden?", "Ältere Version speichern")) {
+                    write(root, name, bf.existingJar());
+                    return;
+                }
+            } else {
+                app.error("Speichern hat nicht geklappt", e);
+            }
+            failed();
         });
+    }
+
+    private void write(Path root, String name, Path jar) {
+        app.runBusy("Wird auf „" + name + "“ gespeichert …", p -> ExportService.export(profile, root, p, jar),
+                zip -> done(zip, name), e -> {
+                    app.error("Speichern hat nicht geklappt", e);
+                    failed();
+                });
+    }
+
+    private void done(Path zip, String name) {
+        state = State.DONE;
+        heading.setText("Gespeichert!");
+        text.setText(html("Deine Datei <b>" + esc(zip.getFileName().toString()) + "</b><br>liegt auf <b>"
+                + esc(name) + "</b> im Ordner „" + ExportService.FOLDER + "“.<br><br>"
+                + "Du kannst den USB-Stick jetzt abziehen."));
+        drives.removeAll();
+        other.setVisible(false);
+        finish.setVisible(true);
+        art.show(State.DONE);
+        revalidate();
+        repaint();
+        app.toast("Auf dem USB-Stick gespeichert.");
+    }
+
+    private void failed() {
+        state = State.WAITING;
+        poll.start();
+        detect();
+    }
+
+    private static java.time.Instant lastModified(Path p) {
+        try {
+            return java.nio.file.Files.getLastModifiedTime(p).toInstant();
+        } catch (java.io.IOException e) {
+            return java.time.Instant.now();
+        }
     }
 
     private void chooseFolder() {

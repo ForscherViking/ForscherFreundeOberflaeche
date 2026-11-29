@@ -115,9 +115,21 @@ Am Ende des Camps klickt jedes Kind auf seiner Profilseite auf **„Auf USB-Stic
   Gestartet wird immer nur über den Knopf – ein eingesteckter Stick wird nie ungefragt beschrieben.
 * Ergebnis: `<Stick>\ForscherFreunde\<Name> - <Camp> - <Datum>.zip` mit `LIESMICH.txt`
   (wie man zu Hause weitermacht). Vorhandene Dateien werden nie überschrieben.
-* **Code-Camps:** das Projekt ohne `build/`, `.gradle/`, `out/` und ohne die Minecraft-Laufzeit `run/` –
-  die selbst gebauten Testwelten (`run/saves`) kommen aber mit.
-* **Minecraft-Module:** alle Welten des Profils, inklusive des aktuellen Stands, falls Minecraft gerade läuft.
+* **Code-Camps:** Aus rechtlichen Gründen **nicht das Projekt** (kein Quellcode, keine Vorlage, keine
+  Minecraft-Laufzeit), sondern nur:
+  * die **gebaute, lauffähige Mod** (`Mod\<name>.jar`) – der Hub baut sie dafür mit `gradlew remapJar`
+    (zuerst offline aus dem Gradle-Cache, sonst online; JDK 17–20 wird automatisch gesucht, u. a. in
+    `%USERPROFILE%\.jdks`, wo IntelliJ JDKs ablegt, Vorgabe mit `-Dffhub.jdk=<Pfad>`),
+  * die **selbst erstellten Ressourcen** (`Eigene Ressourcen\…`): alles unter `src\main\resources`, was nicht
+    unverändert aus der Vorlage in `shared\templates` stammt (neue oder umgefärbte Texturen, geänderte
+    Sprachdateien …),
+  * `Meine Dateien`.
+  Hat der Code einen Fehler, zeigt der Hub Datei und Zeile („TestMod.java, Zeile 44: ';' expected“). Gibt es
+  eine ältere gebaute Mod, kann stattdessen diese gespeichert werden.
+  Die `LIESMICH.txt` erklärt die Installation zu Hause mit Links zu Java (Temurin), Fabric-Installer,
+  Fabric API und Minecraft – Versionen passend aus `gradle.properties` des Projekts.
+* **Minecraft-Module:** alle Welten des Profils (inklusive des aktuellen Stands, falls Minecraft gerade läuft),
+  `Meine Dateien` und die Anleitung, wie die Welten zu Hause nach `%appdata%\.minecraft\saves` kommen.
 * Sicher: freier Platz wird vorher geprüft, die Datei wird erst als `.part` geschrieben, auf den Stick
   geschrieben (nicht nur in den Cache), überprüft und erst dann umbenannt.
 * Wird ein Stick nicht als Wechseldatenträger erkannt (manche USB-Festplatten):
