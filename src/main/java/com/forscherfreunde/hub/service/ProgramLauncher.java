@@ -62,13 +62,59 @@ public final class ProgramLauncher {
         return null;
     }
 
-    /** Nächster freier Name ohne Endung: „bild_1“, „bild_2“ … (streng) bzw. „Bild 1“ … */
+    /**
+     * Texturordner (o. Ä.) im Code-Projekt des Kindes laut {@code projektOrdner}, oder {@code null},
+     * wenn das Profil kein Code-Projekt hat oder der Ordner nicht existiert.
+     */
+    public static Path projectFolder(Program prog, UserProfile p) {
+        String pattern = prog.projectFolder();
+        if (pattern == null || !p.isCodeProfile()) return null;
+        return resolvePattern(p.modulePath(), pattern.replace('\\', '/').split("/"), 0);
+    }
+
+    private static Path resolvePattern(Path base, String[] parts, int i) {
+        if (!Files.isDirectory(base)) return null;
+        if (i == parts.length) return base;
+        if (parts[i].isEmpty()) return resolvePattern(base, parts, i + 1);
+        if (!parts[i].equals("*")) return resolvePattern(base.resolve(parts[i]), parts, i + 1);
+        try (Stream<Path> s = Files.list(base)) {
+            for (Path child : (Iterable<Path>) s.filter(Files::isDirectory).sorted()::iterator) {
+                Path r = resolvePattern(child, parts, i + 1);
+                if (r != null) return r;
+            }
+        } catch (IOException ignored) { }
+        return null;
+    }
+
+    /**
+     * Wohin eine neue Datei dieses Typs kommt: bei Code-Camps direkt ins Projekt (z. B.
+     * {@code …/textures/item} – dann ist sie sofort eine Ressource in IntelliJ), sonst nach
+     * {@code Meine Dateien/<Programm>/<Typ>}.
+     */
+    public static Path targetDir(Program prog, UserProfile p, Program.Bildtyp type) {
+        Path project = projectFolder(prog, p);
+        Path base = project != null ? project : folder(prog, p);
+        return type == null ? base : base.resolve(type.folder());
+    }
+
+    /** Liegt die Datei im Code-Projekt (Umbenennen muss dann auch im Code passieren)? */
+    public static boolean isInProject(Path file, UserProfile p) {
+        return p.isCodeProfile() && file.toAbsolutePath().normalize().startsWith(p.modulePath().toAbsolutePath().normalize());
+    }
+
+    /** Nächster freier Name ohne Endung: „mein_item_1“ … (streng) bzw. „Bild 1“ … */
     public static String suggestNewName(Program prog, UserProfile p) {
+        List<Program.Bildtyp> types = prog.imageTypes();
+        return suggestNewName(prog, p, types.isEmpty() ? null : types.get(0));
+    }
+
+    public static String suggestNewName(Program prog, UserProfile p, Program.Bildtyp type) {
         Program.NeueDatei nd = prog.newFile();
         String base = nd == null ? "datei" : nd.name();
+        if (type != null) base = base + (prog.strictNames() ? "_" : " ") + type.folder();
         String sep = prog.strictNames() ? "_" : " ";
         if (prog.strictNames()) base = FileNames.suggestStrict(base).isEmpty() ? "bild" : FileNames.suggestStrict(base);
-        Path dir = folder(prog, p);
+        Path dir = targetDir(prog, p, type);
         String ext = nd == null ? "" : "." + nd.endung();
         for (int i = 1; i < 10_000; i++) {
             String n = base + sep + i;
@@ -77,29 +123,40 @@ public final class ProgramLauncher {
         return base + sep + System.currentTimeMillis();
     }
 
-    /** Legt eine leere Datei mit dem nächsten freien Namen an. */
+    /** Legt eine leere Datei mit dem nächsten freien Namen an (erster Bildtyp, falls vorhanden). */
     public static Path createBlankFile(Program prog, UserProfile p) throws IOException {
-        return createBlankFile(prog, p, suggestNewName(prog, p));
+        List<Program.Bildtyp> types = prog.imageTypes();
+        Program.Bildtyp type = types.isEmpty() ? null : types.get(0);
+        return createBlankFile(prog, p, suggestNewName(prog, p, type), type);
     }
 
-    /** Legt eine leere Datei {@code name + Endung} im Ordner des Kindes an. */
     public static Path createBlankFile(Program prog, UserProfile p, String name) throws IOException {
+        List<Program.Bildtyp> types = prog.imageTypes();
+        return createBlankFile(prog, p, name, types.isEmpty() ? null : types.get(0));
+    }
+
+    /** Legt eine leere Datei {@code name + Endung} im Zielordner des Typs an. */
+    public static Path createBlankFile(Program prog, UserProfile p, String name, Program.Bildtyp type) throws IOException {
         Program.NeueDatei nd = prog.newFile();
         if (nd == null) throw new IllegalStateException("Programm hat keine Vorlage für neue Dateien");
         String problem = FileNames.validate(name, prog.strictNames());
         if (problem != null) throw new IOException(problem);
-        Path dir = folder(prog, p);
+        Path dir = targetDir(prog, p, type);
         Files.createDirectories(dir);
         Path file = dir.resolve(name + "." + nd.endung());
         if (Files.exists(file)) throw new IOException("Es gibt schon eine Datei „" + file.getFileName() + "“. Bitte wähle einen anderen Namen.");
         String fmt = nd.endung().equals("jpg") || nd.endung().equals("jpeg") ? "jpg"
                 : nd.endung().equals("bmp") ? "bmp" : "png";
         if (List.of("png", "jpg", "jpeg", "bmp").contains(nd.endung())) {
-            BufferedImage img = new BufferedImage(nd.breite(), nd.hoehe(), BufferedImage.TYPE_INT_RGB);
-            Graphics2D g = img.createGraphics();
-            g.setColor(Color.WHITE);
-            g.fillRect(0, 0, nd.breite(), nd.hoehe());
-            g.dispose();
+            boolean alpha = nd.transparent() && fmt.equals("png"); // nur PNG kann Transparenz
+            BufferedImage img = new BufferedImage(nd.breite(), nd.hoehe(),
+                    alpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+            if (!alpha) {
+                Graphics2D g = img.createGraphics();
+                g.setColor(Color.WHITE);
+                g.fillRect(0, 0, nd.breite(), nd.hoehe());
+                g.dispose();
+            } // ARGB ist von sich aus vollständig transparent
             if (!ImageIO.write(img, fmt, file.toFile())) throw new IOException("Bildformat nicht unterstützt: " + fmt);
         } else {
             Files.createFile(file);
@@ -217,25 +274,40 @@ public final class ProgramLauncher {
         return target;
     }
 
-    /** Eine Datei des Kindes mit dem Programm, zu dem sie gehört. */
-    public record KidFile(Path path, Program program, FileTime modified) { }
+    /** Eine Datei des Kindes mit dem Programm (und ggf. Bildtyp), zu dem sie gehört. */
+    public record KidFile(Path path, Program program, FileTime modified, String typeName) { }
+
+    /** Alle Ordner, in denen Dateien dieses Programms für das Kind liegen können (mit Typ-Namen). */
+    static List<Map.Entry<Path, String>> folders(Program prog, UserProfile p) {
+        List<Map.Entry<Path, String>> out = new ArrayList<>();
+        Path own = folder(prog, p);
+        out.add(Map.entry(own, ""));
+        Path project = projectFolder(prog, p);
+        for (Program.Bildtyp t : prog.imageTypes()) {
+            out.add(Map.entry(own.resolve(t.folder()), t.name()));
+            if (project != null) out.add(Map.entry(project.resolve(t.folder()), t.name()));
+        }
+        return out;
+    }
 
     /** Die zuletzt bearbeiteten Dateien des Kindes (neueste zuerst). */
     public static List<KidFile> recentFiles(UserProfile p, List<Program> programs, int max) {
         List<KidFile> out = new ArrayList<>();
         for (Program prog : programs) {
-            Path dir = folder(prog, p);
-            if (!Files.isDirectory(dir)) continue;
-            try (Stream<Path> s = Files.list(dir)) {
-                s.filter(Files::isRegularFile)
-                 .filter(f -> !BLANKS.containsKey(f))
-                 .filter(f -> prog.extensions().isEmpty() || prog.extensions().contains(ext(f)))
-                 .forEach(f -> {
-                     try {
-                         out.add(new KidFile(f, prog, Files.getLastModifiedTime(f)));
-                     } catch (IOException ignored) { }
-                 });
-            } catch (IOException ignored) { }
+            for (Map.Entry<Path, String> folder : folders(prog, p)) {
+                Path dir = folder.getKey();
+                if (!Files.isDirectory(dir)) continue;
+                try (Stream<Path> s = Files.list(dir)) {
+                    s.filter(Files::isRegularFile)
+                     .filter(f -> !BLANKS.containsKey(f))
+                     .filter(f -> prog.extensions().isEmpty() || prog.extensions().contains(ext(f)))
+                     .forEach(f -> {
+                         try {
+                             out.add(new KidFile(f, prog, Files.getLastModifiedTime(f), folder.getValue()));
+                         } catch (IOException ignored) { }
+                     });
+                } catch (IOException ignored) { }
+            }
         }
         out.sort(Comparator.comparing(KidFile::modified).reversed());
         return out.size() > max ? new ArrayList<>(out.subList(0, max)) : out;

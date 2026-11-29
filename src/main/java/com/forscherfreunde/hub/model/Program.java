@@ -31,6 +31,8 @@ public final class Program implements WatchedProgram {
     List<String> camps;
     Boolean einmalig;
     Boolean strengeNamen;
+    List<Bildtyp> bildtypen;
+    String projektOrdner;
 
     /** Vorlage für „Neue Datei“: eine leere Datei, die direkt im Ordner des Kindes angelegt wird. */
     public static final class NeueDatei {
@@ -38,6 +40,10 @@ public final class Program implements WatchedProgram {
         String endung = "png";
         int breite = 1280;
         int hoehe = 720;
+        Boolean transparent;
+
+        /** Leinwand transparent statt weiß (z. B. für Minecraft-Texturen). */
+        public boolean transparent() { return Boolean.TRUE.equals(transparent); }
 
         public String name() { return name == null || name.isBlank() ? "Datei" : name.strip(); }
         public String endung() { return endung == null ? "png" : endung.strip().toLowerCase(Locale.ROOT); }
@@ -45,7 +51,35 @@ public final class Program implements WatchedProgram {
         public int hoehe() { return Math.max(16, Math.min(8000, hoehe)); }
     }
 
+    /** Art der Datei, die vor dem Anlegen abgefragt wird – z. B. „Block“ oder „Item“. */
+    public static final class Bildtyp {
+        String name;
+        String ordner;
+        String beschreibung;
+
+        public String name() { return name == null ? "" : name; }
+
+        /** Unterordner (bei Code-Camps: im Texturordner des Projekts, z. B. „block“). */
+        public String folder() {
+            String f = ordner == null || ordner.isBlank() ? name() : ordner;
+            return f.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").replaceAll("^\\.+", "").strip();
+        }
+
+        public String description() { return beschreibung == null ? "" : beschreibung; }
+    }
+
     public String id() { return id; }
+
+    /** Bildtypen zur Auswahl vor dem Anlegen (leer = keine Abfrage). */
+    public List<Bildtyp> imageTypes() {
+        return bildtypen == null ? List.of() : bildtypen.stream().filter(t -> t != null && !t.name().isBlank()).toList();
+    }
+
+    /**
+     * Ordner im Code-Projekt des Kindes, in den neue Dateien direkt gespeichert werden, z. B.
+     * {@code src/main/resources/assets/*\/textures} – {@code *} steht für einen beliebigen Ordnernamen.
+     */
+    public String projectFolder() { return projektOrdner == null || projektOrdner.isBlank() ? null : projektOrdner.strip(); }
 
     @Override public String title() { return name; }
 

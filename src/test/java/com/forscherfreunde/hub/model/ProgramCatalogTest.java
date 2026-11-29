@@ -21,6 +21,11 @@ class ProgramCatalogTest {
         Program paint = all.get(0);
         assertNotNull(paint.newFile(), "Paint.NET legt neue Bilder im Ordner des Kindes an");
         assertEquals("png", paint.newFile().endung());
+        assertEquals(16, paint.newFile().breite());
+        assertTrue(paint.newFile().transparent());
+        assertEquals(List.of("Block", "Item"), paint.imageTypes().stream().map(Program.Bildtyp::name).toList());
+        assertEquals(List.of("block", "item"), paint.imageTypes().stream().map(Program.Bildtyp::folder).toList());
+        assertEquals("src/main/resources/assets/*/textures", paint.projectFolder());
         assertEquals("paintdotnet:", paint.protocol());
         assertEquals("Bilder", paint.folderName());
         assertFalse(paint.singleInstance(), "Paint.NET öffnet Dateien in der laufenden Instanz");

@@ -29,15 +29,17 @@ class ProgramLauncherTest {
 
     @Test
     void blankImagesLandInKidsFolderAndUntouchedOnesAreRemoved() throws Exception {
-        UserProfile kid = new UserProfile("Malerin", Camp.MODS);
+        UserProfile kid = new UserProfile("Malerin", Camp.STADT); // Minecraft-Profil: kein Code-Projekt
         Program paint = paint();
         Path a = ProgramLauncher.createBlankFile(paint, kid);
         Path b = ProgramLauncher.createBlankFile(paint, kid);
-        assertEquals(kid.workDir().resolve("Meine Dateien").resolve("Bilder").resolve("bild_1.png"), a);
-        assertEquals("bild_2.png", b.getFileName().toString());
+        assertEquals(kid.workDir().resolve("Meine Dateien").resolve("Bilder").resolve("block").resolve("mein_block_1.png"), a);
+        assertEquals("mein_block_2.png", b.getFileName().toString());
         BufferedImage img = ImageIO.read(a.toFile());
-        assertEquals(1280, img.getWidth());
-        assertEquals(0xFFFFFF, img.getRGB(10, 10) & 0xFFFFFF, "weiße Leinwand");
+        assertEquals(16, img.getWidth(), "Minecraft-Texturgröße");
+        assertEquals(16, img.getHeight());
+        assertTrue(img.getColorModel().hasAlpha());
+        assertEquals(0, img.getRGB(5, 5) >>> 24, "transparenter Hintergrund");
         assertTrue(ProgramLauncher.recentFiles(kid, List.of(paint), 10).isEmpty(), "leere Vorlagen zählen nicht als Dateien");
 
         // Kind malt in Bild 2 und speichert
@@ -93,6 +95,43 @@ class ProgramLauncherTest {
         assertThrowsMsg(() -> ProgramLauncher.rename(paint, other, "smaragd_schwert"), "schon");
         assertTrue(ProgramLauncher.cleanupUntouchedBlanks() >= 1, "umbenannte, unbemalte Vorlage wird weiterhin aufgeräumt");
         assertFalse(Files.exists(renamed));
+    }
+
+    @Test
+    void codeCampImagesGoStraightIntoProjectTextures() throws Exception {
+        UserProfile kid = new UserProfile("Texturen", Camp.MODS);
+        Path textures = kid.modulePath().resolve("src/main/resources/assets/forscherfreundemod/textures");
+        Files.createDirectories(textures.resolve("block"));
+        Files.writeString(kid.modulePath().resolve("src/main/resources/fabric.mod.json"), "{}");
+        Program paint = paint();
+        assertEquals(textures, ProgramLauncher.projectFolder(paint, kid), "* findet den Mod-Ordner");
+
+        Program.Bildtyp item = paint.imageTypes().get(1);
+        assertEquals("Item", item.name());
+        assertEquals("mein_item_1", ProgramLauncher.suggestNewName(paint, kid, item));
+        Path sword = ProgramLauncher.createBlankFile(paint, kid, "rubin_schwert", item);
+        assertEquals(textures.resolve("item").resolve("rubin_schwert.png"), sword,
+                "landet direkt im Ressourcen-Ordner des IntelliJ-Projekts (Ordner wird angelegt)");
+        assertTrue(ProgramLauncher.isInProject(sword, kid));
+
+        Path ore = ProgramLauncher.createBlankFile(paint, kid, "rubin_erz", paint.imageTypes().get(0));
+        assertEquals(textures.resolve("block").resolve("rubin_erz.png"), ore);
+        Files.setLastModifiedTime(sword, FileTime.fromMillis(System.currentTimeMillis() + 5000));
+        Files.setLastModifiedTime(ore, FileTime.fromMillis(System.currentTimeMillis() + 6000));
+        ProgramLauncher.cleanupUntouchedBlanks();
+        List<ProgramLauncher.KidFile> files = ProgramLauncher.recentFiles(kid, List.of(paint), 10);
+        assertEquals(List.of("rubin_erz.png", "rubin_schwert.png"),
+                files.stream().map(f -> f.path().getFileName().toString()).toList());
+        assertEquals(List.of("Block", "Item"), files.stream().map(ProgramLauncher.KidFile::typeName).toList());
+    }
+
+    @Test
+    void projectFolderMissingFallsBackToMyFiles() {
+        UserProfile kid = new UserProfile("OhneProjekt", Camp.AI);
+        Program paint = paint();
+        assertEquals(null, ProgramLauncher.projectFolder(paint, kid));
+        assertEquals(kid.workDir().resolve("Meine Dateien/Bilder/item"),
+                ProgramLauncher.targetDir(paint, kid, paint.imageTypes().get(1)));
     }
 
     private static void assertThrowsMsg(org.junit.jupiter.api.function.Executable ex, String part) {

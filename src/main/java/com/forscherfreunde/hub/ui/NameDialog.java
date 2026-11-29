@@ -10,6 +10,9 @@ import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.JToggleButton;
+import javax.swing.ButtonGroup;
+import javax.swing.SwingConstants;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
@@ -19,12 +22,17 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.awt.Font;
 import java.awt.Insets;
 import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.UnaryOperator;
 
 /**
@@ -35,6 +43,12 @@ public final class NameDialog {
 
     private NameDialog() { }
 
+    /** Eine Auswahlmöglichkeit oberhalb des Namensfelds (z. B. „Block“ / „Item“). */
+    public record Choice(String label, String description, Icons.Type icon) { }
+
+    /** Ergebnis: gewählte Möglichkeit (Index, -1 ohne Auswahl) und Name. */
+    public record Result(int choice, String name) { }
+
     /**
      * @param validator Fehlermeldung oder {@code null} wenn gültig
      * @param suggester Vorschlag für eine ungültige Eingabe (darf {@code null} liefern)
@@ -43,9 +57,24 @@ public final class NameDialog {
     public static String ask(Component parent, String title, String text, String initial, String suffix,
                              String rule, String okText, Function<String, String> validator,
                              UnaryOperator<String> suggester) {
+        Result r = ask(parent, title, text, null, List.of(), 0, i -> initial, suffix, rule, okText,
+                (i, n) -> validator.apply(n), suggester);
+        return r == null ? null : r.name();
+    }
+
+    /**
+     * Wie {@link #ask}, aber mit einer Frage und Auswahlknöpfen über dem Namensfeld. Wechselt die
+     * Auswahl und steht noch der Vorschlag der alten Auswahl im Feld, wird er ersetzt.
+     */
+    public static Result ask(Component parent, String title, String text, String choiceQuestion,
+                             List<Choice> choices, int initialChoice, IntFunction<String> initialName,
+                             String suffix, String rule, String okText,
+                             BiFunction<Integer, String, String> validator, UnaryOperator<String> suggester) {
         Window owner = parent == null ? null : SwingUtilities.getWindowAncestor(parent);
         JDialog d = new JDialog(owner, title, java.awt.Dialog.ModalityType.APPLICATION_MODAL);
-        String[] result = {null};
+        Result[] result = {null};
+        int[] choice = {choices.isEmpty() ? -1 : initialChoice};
+        String initial = initialName.apply(choice[0]);
 
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(Theme.SURFACE);
@@ -73,10 +102,47 @@ public final class NameDialog {
         suggestion.setVisible(false);
         suggestion.setFocusable(false);
 
-        for (JComponent c : new JComponent[] {heading, info, fieldRow, hint, suggestion}) c.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel choiceRow = new JPanel(new GridLayout(1, Math.max(1, choices.size()), 10, 0));
+        choiceRow.setOpaque(false);
+        ButtonGroup group = new ButtonGroup();
+        List<JToggleButton> toggles = new ArrayList<>();
+        for (int i = 0; i < choices.size(); i++) {
+            Choice c = choices.get(i);
+            JToggleButton t = new JToggleButton("<html><b>" + c.label() + "</b>"
+                    + (c.description().isEmpty() ? "" : "<br><span style='font-size:90%'>" + c.description() + "</span>")
+                    + "</html>", c.icon() == null ? null : Icons.of(c.icon(), 22, Theme.TEXT));
+            if (c.icon() != null) t.setSelectedIcon(Icons.of(c.icon(), 22, Theme.ON_ACCENT));
+            t.setFont(Theme.font(Font.PLAIN, 14.5f));
+            t.setHorizontalAlignment(SwingConstants.LEFT);
+            t.setIconTextGap(12);
+            t.setMargin(new Insets(10, 14, 10, 14));
+            t.setFocusable(false);
+            t.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            Ui.style(t, "arc: 16; borderWidth: 1; focusWidth: 0; innerFocusWidth: 0;"
+                    + "background: " + Theme.hex(Theme.SURFACE_HI) + "; hoverBackground: #283748;"
+                    + "borderColor: " + Theme.hex(Theme.BORDER) + ";"
+                    + "selectedBackground: " + Theme.hex(Theme.ACCENT) + ";"
+                    + "selectedForeground: " + Theme.hex(Theme.ON_ACCENT));
+            t.setSelected(i == choice[0]);
+            group.add(t);
+            toggles.add(t);
+            choiceRow.add(t);
+        }
+        choiceRow.setMaximumSize(new Dimension(460, 80));
+        JLabel question = Ui.label(choiceQuestion == null ? " " : choiceQuestion, Font.BOLD, 14f, Theme.MUTED);
+
+        for (JComponent c : new JComponent[] {heading, info, question, choiceRow, fieldRow, hint, suggestion}) {
+            c.setAlignmentX(Component.LEFT_ALIGNMENT);
+        }
         col.add(heading);
         col.add(Box.createVerticalStrut(6));
         col.add(info);
+        if (!choices.isEmpty()) {
+            col.add(Box.createVerticalStrut(16));
+            col.add(question);
+            col.add(Box.createVerticalStrut(8));
+            col.add(choiceRow);
+        }
         col.add(Box.createVerticalStrut(16));
         col.add(fieldRow);
         col.add(Box.createVerticalStrut(8));
@@ -96,7 +162,7 @@ public final class NameDialog {
 
         Runnable check = () -> {
             String name = field.getText().strip();
-            String problem = validator.apply(name);
+            String problem = validator.apply(choice[0], name);
             ok.setEnabled(problem == null);
             if (problem == null) {
                 hint.setText(rule);
@@ -108,7 +174,7 @@ public final class NameDialog {
                 hint.setForeground(name.isEmpty() ? Theme.MUTED : Theme.DANGER);
                 field.putClientProperty("JComponent.outline", name.isEmpty() ? null : "error");
                 String s = suggester == null || name.isEmpty() ? null : suggester.apply(name);
-                boolean useful = s != null && !s.isEmpty() && validator.apply(s) == null;
+                boolean useful = s != null && !s.isEmpty() && validator.apply(choice[0], s) == null;
                 suggestion.setText(useful ? "Vorschlag übernehmen: " + s : "");
                 suggestion.putClientProperty("value", s);
                 suggestion.setVisible(useful);
@@ -124,10 +190,24 @@ public final class NameDialog {
             field.setText((String) suggestion.getClientProperty("value"));
             field.requestFocusInWindow();
         });
+        for (int i = 0; i < toggles.size(); i++) {
+            int idx = i;
+            toggles.get(i).addActionListener(e -> {
+                if (choice[0] == idx) return;
+                String before = initialName.apply(choice[0]);
+                choice[0] = idx;
+                if (field.getText().strip().equals(before)) {
+                    field.setText(initialName.apply(idx)); // Vorschlag zur neuen Auswahl
+                } else {
+                    check.run();
+                }
+                field.requestFocusInWindow();
+            });
+        }
         Runnable submit = () -> {
             String name = field.getText().strip();
-            if (validator.apply(name) == null) {
-                result[0] = name;
+            if (validator.apply(choice[0], name) == null) {
+                result[0] = new Result(choice[0], name);
                 d.dispose();
             }
         };

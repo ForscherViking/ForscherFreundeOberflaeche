@@ -182,15 +182,26 @@ public final class ProgramsScreen extends Screen {
     private void launch(Program prog, Path existingFile) {
         if (launching) return;
         String chosenName = null;
+        Program.Bildtyp chosenType = null;
         if (existingFile == null && prog.newFile() != null && availability.get(prog) != ProgramLauncher.How.BROWSER) {
             boolean image = Set.of("png", "jpg", "jpeg", "bmp").contains(prog.newFile().endung());
-            chosenName = askName(prog, image ? "Neues Bild" : "Neue Datei",
-                    image ? "Wie soll dein Bild heißen?" : "Wie soll deine Datei heißen?",
-                    ProgramLauncher.suggestNewName(prog, profile), "Erstellen", null,
-                    "." + prog.newFile().endung());
-            if (chosenName == null) return; // abgebrochen
+            List<Program.Bildtyp> types = prog.imageTypes();
+            boolean intoProject = ProgramLauncher.projectFolder(prog, profile) != null;
+            String info = (image ? "Wie soll dein Bild heißen?" : "Wie soll deine Datei heißen?")
+                    + (intoProject ? " Nimm denselben Namen wie im Code." : "");
+            List<NameDialog.Choice> choices = new java.util.ArrayList<>();
+            for (Program.Bildtyp t : types) {
+                choices.add(new NameDialog.Choice(t.name(), t.description(),
+                        t.folder().equalsIgnoreCase("block") ? Icons.Type.CUBE : Icons.Type.IMAGE));
+            }
+            NameDialog.Result r = askNew(prog, image ? "Neues Bild" : "Neue Datei", info,
+                    types.isEmpty() ? null : "Was malst du?", choices, "." + prog.newFile().endung());
+            if (r == null) return; // abgebrochen
+            chosenName = r.name();
+            chosenType = r.choice() >= 0 && r.choice() < types.size() ? types.get(r.choice()) : null;
         }
         final String name = chosenName;
+        final Program.Bildtyp type = chosenType;
         launching = true;
         Background.run(() -> {
             ProgramLauncher.How how = ProgramLauncher.availability(prog);
@@ -201,7 +212,7 @@ public final class ProgramsScreen extends Screen {
             }
             Path file = existingFile;
             if (file == null && prog.newFile() != null && how != ProgramLauncher.How.BROWSER) {
-                file = name != null ? ProgramLauncher.createBlankFile(prog, profile, name)
+                file = name != null ? ProgramLauncher.createBlankFile(prog, profile, name, type)
                         : ProgramLauncher.createBlankFile(prog, profile);
             }
             ProgramLauncher.open(prog, profile, file);
@@ -213,7 +224,9 @@ public final class ProgramsScreen extends Screen {
             } else if (s.how() == ProgramLauncher.How.BROWSER) {
                 app.toast(prog.title() + " wird im Browser geöffnet.");
             } else if (s.file() != null && existingFile == null) {
-                app.toast("„" + s.file().getFileName() + "“ ist angelegt – Strg+S speichert in deinem Ordner.");
+                app.toast(ProgramLauncher.isInProject(s.file(), profile)
+                        ? "„" + s.file().getFileName() + "“ liegt in deinem IntelliJ-Projekt – Strg+S speichert dort. Zoomen: Strg + Mausrad."
+                        : "„" + s.file().getFileName() + "“ ist angelegt – Strg+S speichert in deinem Ordner. Zoomen: Strg + Mausrad.");
             } else {
                 app.toast(prog.title() + " wird geöffnet …");
             }
@@ -231,21 +244,39 @@ public final class ProgramsScreen extends Screen {
         });
     }
 
-    /** Namensdialog mit der Regel des Programms (streng: nur a–z, 0–9, _). */
-    private String askName(Program prog, String title, String text, String initial, String okText,
-                           Path currentFile, String suffix) {
-        boolean strict = prog.strictNames();
-        Path dir = currentFile != null ? currentFile.getParent() : ProgramLauncher.folder(prog, profile);
-        String rule = strict ? "Nur Kleinbuchstaben, Ziffern und _ – ohne Leerzeichen, z. B. mein_schwert"
+    private static String ruleText(Program prog) {
+        return prog.strictNames() ? "Nur Kleinbuchstaben, Ziffern und _ – ohne Leerzeichen, z. B. mein_schwert"
                 : "Ohne Sonderzeichen wie / \\ : * ? \" < > |";
-        return NameDialog.ask(this, title, text, initial, suffix, rule, okText, n -> {
-            String problem = FileNames.validate(n, strict);
-            if (problem != null) return problem;
-            Path target = dir.resolve(n + suffix);
-            boolean sameFile = currentFile != null && target.toString().equalsIgnoreCase(currentFile.toString());
-            if (Files.exists(target) && !sameFile) return "Es gibt schon eine Datei mit diesem Namen.";
-            return null;
-        }, strict ? FileNames::suggestStrict : null);
+    }
+
+    /** Prüft einen Namen im Ordner {@code dir}; {@code currentFile} = Datei, die umbenannt wird. */
+    private static String checkName(Program prog, Path dir, String n, String suffix, Path currentFile) {
+        String problem = FileNames.validate(n, prog.strictNames());
+        if (problem != null) return problem;
+        Path target = dir.resolve(n + suffix);
+        boolean sameFile = currentFile != null && target.toString().equalsIgnoreCase(currentFile.toString());
+        if (Files.exists(target) && !sameFile) return "Es gibt schon eine Datei mit diesem Namen.";
+        return null;
+    }
+
+    /** Dialog für eine neue Datei – mit Bildtyp-Auswahl (Block/Item), falls das Programm welche hat. */
+    private NameDialog.Result askNew(Program prog, String title, String text, String question,
+                                     List<NameDialog.Choice> choices, String suffix) {
+        List<Program.Bildtyp> types = prog.imageTypes();
+        java.util.function.IntFunction<Program.Bildtyp> typeOf = i -> i >= 0 && i < types.size() ? types.get(i) : null;
+        java.util.Map<Integer, String> suggestions = new HashMap<>();
+        return NameDialog.ask(this, title, text, question, choices, types.isEmpty() ? -1 : 0,
+                i -> suggestions.computeIfAbsent(i, k -> ProgramLauncher.suggestNewName(prog, profile, typeOf.apply(k))),
+                suffix, ruleText(prog), "Erstellen",
+                (i, n) -> checkName(prog, ProgramLauncher.targetDir(prog, profile, typeOf.apply(i)), n, suffix, null),
+                prog.strictNames() ? FileNames::suggestStrict : null);
+    }
+
+    /** Dialog zum Umbenennen einer vorhandenen Datei. */
+    private String askRename(Program prog, String text, String initial, Path currentFile, String suffix) {
+        return NameDialog.ask(this, "Umbenennen", text, initial, suffix, ruleText(prog), "Umbenennen",
+                n -> checkName(prog, currentFile.getParent(), n, suffix, currentFile),
+                prog.strictNames() ? FileNames::suggestStrict : null);
     }
 
     private void rename(ProgramLauncher.KidFile f) {
@@ -255,8 +286,10 @@ public final class ProgramsScreen extends Screen {
         String base = dot > 0 ? fileName.substring(0, dot) : fileName;
         String suffix = dot > 0 ? fileName.substring(dot) : "";
         String initial = prog.strictNames() && FileNames.validate(base, true) != null ? FileNames.suggestStrict(base) : base;
-        String name = askName(prog, "Umbenennen", "Neuer Name für „" + fileName + "“:", initial, "Umbenennen",
-                f.path(), suffix);
+        String text = "Neuer Name für „" + fileName + "“:"
+                + (ProgramLauncher.isInProject(f.path(), profile)
+                ? "<br><b>Wichtig:</b> Ändere den Namen danach auch im Code in IntelliJ!" : "");
+        String name = askRename(prog, "<html>" + text + "</html>", initial, f.path(), suffix);
         if (name == null || name.equals(base)) return;
         Background.run(() -> ProgramLauncher.rename(prog, f.path(), name), renamed -> {
             app.toast("Umbenannt in „" + renamed.getFileName() + "“.");
@@ -406,8 +439,8 @@ public final class ProgramsScreen extends Screen {
             if (THUMB_EXT.contains(ext)) {
                 Background.run(() -> {
                     BufferedImage img = ImageIO.read(file.path().toFile());
-                    return img == null ? null : Images.scale(img, Math.min(img.getWidth(), 320),
-                            Math.max(1, (int) Math.round(img.getHeight() * Math.min(1.0, 320.0 / img.getWidth()))));
+                    if (img == null || img.getWidth() <= 320) return img;
+                    return Images.scale(img, 320, Math.max(1, (int) Math.round(img.getHeight() * 320.0 / img.getWidth())));
                 }, img -> {
                     thumb = img;
                     repaint();
@@ -432,11 +465,26 @@ public final class ProgramsScreen extends Screen {
             g2.setColor(Theme.alpha(color, 0.10f));
             g2.fillRoundRect(px, py, pw, ph, 10, 10);
             if (thumb != null) {
+                boolean pixelArt = thumb.getWidth() <= 64 && thumb.getHeight() <= 64;
                 double sc = Math.min(pw / (double) thumb.getWidth(), ph / (double) thumb.getHeight());
+                if (pixelArt) sc = Math.max(1, Math.floor(sc)); // ganzzahlig vergrößern → scharfe Pixel
                 int tw = (int) Math.round(thumb.getWidth() * sc);
                 int th = (int) Math.round(thumb.getHeight() * sc);
-                g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                g2.drawImage(thumb, px + (pw - tw) / 2, py + (ph - th) / 2, tw, th, null);
+                int tx = px + (pw - tw) / 2;
+                int ty = py + (ph - th) / 2;
+                if (thumb.getColorModel().hasAlpha()) { // Transparenz als Schachbrett zeigen
+                    int cell = Math.max(4, (int) Math.round(sc / 2));
+                    for (int yy = 0; yy < th; yy += cell) {
+                        for (int xx = 0; xx < tw; xx += cell) {
+                            g2.setColor(((xx / cell + yy / cell) % 2 == 0) ? new Color(0x3A4656) : new Color(0x2C3644));
+                            g2.fillRect(tx + xx, ty + yy, Math.min(cell, tw - xx), Math.min(cell, th - yy));
+                        }
+                    }
+                }
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, pixelArt
+                        ? java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
+                        : java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g2.drawImage(thumb, tx, ty, tw, th, null);
             } else {
                 int s = Math.min(pw, ph) - 30;
                 Icons.paint(g2, iconOf(file.program()), px + (pw - s) / 2.0, py + (ph - s) / 2.0, s, color, 2f);
@@ -457,7 +505,8 @@ public final class ProgramsScreen extends Screen {
                 g2.setColor(Theme.WARM);
                 g2.drawString(ellipsize("Name umbenennen!", fm2, w - 50), 12, py + ph + 8 + fm.getHeight() + fm2.getAscent());
             } else {
-                g2.drawString(ellipsize(file.program().title() + " · " + when, fm2, w - 50), 12,
+                String kind = file.typeName() == null || file.typeName().isEmpty() ? file.program().title() : file.typeName();
+                g2.drawString(ellipsize(kind + " · " + when, fm2, w - 50), 12,
                         py + ph + 8 + fm.getHeight() + fm2.getAscent());
             }
             g2.dispose();

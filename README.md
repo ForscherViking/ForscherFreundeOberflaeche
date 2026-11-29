@@ -63,16 +63,25 @@ Benötigt Java 17 oder neuer (der Installer bringt Java 21 mit). `start.bat` ist
 Auf der Profilseite öffnet **„Programme“** eine Übersicht weiterer Programme. Alles, was die Kinder dort
 erstellen, landet in ihrem Profil unter `Meine Dateien\<Programm>` (z. B. `…\Mia\Meine Dateien\Bilder`).
 
-* **Paint.NET:** Ein Klick fragt nach dem Namen des Bildes, legt es leer im Ordner des Kindes an und öffnet
-  es. **Strg+S speichert ohne Dialog genau dorthin**, „Speichern unter“ startet ebenfalls in diesem Ordner.
-  Wird ein Bild nicht bemalt, räumt der Hub es nach dem Schließen wieder weg. Gestartet wird über
-  `paintdotnet.exe` oder – z. B. bei der Store-Version – über das offizielle `paintdotnet:`-Protokoll.
+* **Paint.NET:** Ein Klick fragt **„Was malst du? Block oder Item“** und den Namen, legt ein leeres
+  **16×16-Pixel-Bild mit transparentem Hintergrund** an und öffnet es. **Strg+S speichert ohne Dialog**
+  an die richtige Stelle, „Speichern unter“ startet ebenfalls dort. Wird ein Bild nicht bemalt, räumt der
+  Hub es nach dem Schließen wieder weg. Gestartet wird über `paintdotnet.exe` oder – z. B. bei der
+  Store-Version – über das offizielle `paintdotnet:`-Protokoll.
+* **Wohin gespeichert wird:**
+  * Code-Camps: **direkt in die Texturen des IntelliJ-Projekts**, also
+    `<Projekt>\src\main\resources\assets\forscherfreundemod\textures\block` bzw. `…\item`. Damit sind die
+    Bilder sofort Ressourcen in IntelliJ und beim nächsten Start von Minecraft aus IntelliJ verfügbar – der
+    Bildname muss nur zum Namen im Code passen (`Mod.SchwertHinzufuegen("mein_schwert", …)` →
+    `item\mein_schwert.png`).
+  * Profile ohne Code-Projekt: `Meine Dateien\Bilder\block` bzw. `…\item`.
 * **Dateinamen für IntelliJ:** Bei Paint.NET (`"strengeNamen": true`) sind nur Kleinbuchstaben, Ziffern und `_`
   erlaubt, beginnend mit einem Buchstaben (z. B. `mein_schwert`) – so, wie Minecraft Texturnamen verlangt.
   Ungültige Eingaben werden abgelehnt, ein passender Vorschlag kann per Klick übernommen werden.
 * **„Deine Dateien“** zeigt die zuletzt gespeicherten Bilder/Projekte mit Vorschau; ein Klick öffnet sie wieder,
-  der Stift benennt sie um (Programm vorher schließen). Ältere Dateien mit ungültigem Namen sind mit
-  „Name umbenennen!“ markiert.
+  der Stift benennt sie um (Programm vorher schließen; bei Projekt-Texturen erinnert der Dialog daran, den
+  Namen auch im Code zu ändern). Ältere Dateien mit ungültigem Namen sind mit „Name umbenennen!“ markiert.
+  Auch die Texturen der Vorlage (z. B. `ruby_sword.png`) erscheinen hier und können bemalt werden.
 * Ist ein Programm nicht installiert, startet – wenn vorhanden – die Web-Version im App-Fenster von Edge/Chrome
   (mBlock: ide.mblock.cc, Blockbench: web.blockbench.net, SPIKE: spike.legoeducation.com).
 * Minimieren/Wiederöffnen und die Einzelinstanz-Sperre gelten auch hier.
@@ -81,7 +90,9 @@ erstellen, landet in ihrem Profil unter `Meine Dateien\<Programm>` (z. B. `…\M
 **Programme anpassen** – ohne neue Hub-Version: `ForscherFreundeOberflaeche\shared\programme.json`
 (wird beim ersten Öffnen mit der Standardliste angelegt). Pro Programm: `name`, `beschreibung`, `pfade`
 (erster vorhandener wird gestartet, `%ProgramFiles%` usw. erlaubt), `prozess` (Programmdatei zum Erkennen),
-`ordner`, `neueDatei` (leere Datei anlegen), `dateiendungen`, `webAdresse`, `camps` (leer = alle Profile).
+`ordner`, `neueDatei` (leere Datei anlegen: Größe, `transparent`), `bildtypen` (Abfrage vor dem Anlegen, z. B.
+Block/Item → Unterordner), `projektOrdner` (bei Code-Camps direkt dorthin speichern; `*` = beliebiger Ordner),
+`strengeNamen`, `dateiendungen`, `webAdresse`, `camps` (leer = alle Profile).
 Für die SPIKE-Desktop-App ist noch kein Pfad eingetragen – bitte den Installationspfad der Laptops ergänzen.
 
 ## IntelliJ / Minecraft starten
