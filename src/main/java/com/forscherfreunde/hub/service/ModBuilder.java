@@ -35,6 +35,7 @@ public final class ModBuilder {
     private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
     private static final long TIMEOUT_MINUTES = 15;
     private static final Pattern GRADLE_VERSION = Pattern.compile("gradle-(\\d+)\\.(\\d+)");
+    private static final Pattern RELEASE = Pattern.compile("options\\.release\\s*=\\s*(\\d+)");
     private static final Pattern JAVA_VERSION = Pattern.compile("JAVA_VERSION=\"(\\d+)(?:\\.\\d+)*");
 
     /** Build fehlgeschlagen; {@link #existingJar()} ist eine ältere, schon gebaute Mod (oder {@code null}). */
@@ -170,15 +171,24 @@ public final class ModBuilder {
         }
     }
 
-    /** Java-Versionen, mit denen die Gradle-Version des Projekts laufen kann (Mod-Projekte brauchen mind. 17). */
+    /**
+     * Passende JDK-Versionen: mindestens die Java-Version, für die das Projekt kompiliert
+     * ({@code options.release = N} in build.gradle, z. B. 17 bei Minecraft 1.20.2, 21 ab 1.20.5), höchstens
+     * die neueste, auf der die Gradle-Version des Projekts laufen kann.
+     */
     static int[] supportedJava(Path project) {
+        int min = 17;
+        try {
+            Matcher m = RELEASE.matcher(Files.readString(project.resolve("build.gradle")));
+            if (m.find()) min = Integer.parseInt(m.group(1));
+        } catch (IOException | NumberFormatException ignored) { }
         int max = 20;
         try {
             String props = Files.readString(project.resolve("gradle/wrapper/gradle-wrapper.properties"));
             Matcher m = GRADLE_VERSION.matcher(props);
             if (m.find()) max = maxJavaForGradle(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
         } catch (IOException | NumberFormatException ignored) { }
-        return new int[] {17, max};
+        return new int[] {min, Math.max(min, max)};
     }
 
     /** Laut Gradle-Kompatibilitätsmatrix: höchste Java-Version, auf der Gradle laufen kann. */

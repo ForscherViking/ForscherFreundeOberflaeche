@@ -93,6 +93,21 @@ class ModBuilderTest {
     }
 
     @Test
+    void javaRangeComesFromProject(@TempDir Path proj) throws Exception {
+        Files.createDirectories(proj.resolve("gradle/wrapper"));
+        Files.writeString(proj.resolve("gradle/wrapper/gradle-wrapper.properties"),
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.3-bin.zip\n");
+        Files.writeString(proj.resolve("build.gradle"), "tasks.withType(JavaCompile).configureEach {\n\tit.options.release = 17\n}\n");
+        assertEquals(17, ModBuilder.supportedJava(proj)[0]);
+        assertEquals(20, ModBuilder.supportedJava(proj)[1]);
+        // z. B. nach Umstieg auf Minecraft 1.21 mit Gradle 8.10
+        Files.writeString(proj.resolve("build.gradle"), "it.options.release = 21");
+        Files.writeString(proj.resolve("gradle/wrapper/gradle-wrapper.properties"), "gradle-8.10-bin.zip");
+        assertEquals(21, ModBuilder.supportedJava(proj)[0]);
+        assertEquals(23, ModBuilder.supportedJava(proj)[1]);
+    }
+
+    @Test
     void gradleJavaCompatibility() {
         assertEquals(20, ModBuilder.maxJavaForGradle(8, 3));
         assertEquals(21, ModBuilder.maxJavaForGradle(8, 5));
