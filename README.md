@@ -119,7 +119,7 @@ Am Ende des Camps klickt jedes Kind auf seiner Profilseite auf **„Auf USB-Stic
   Minecraft-Laufzeit), sondern nur:
   * die **gebaute, lauffähige Mod** (`Mod\<name>.jar`) – der Hub baut sie dafür mit `gradlew remapJar`
     (zuerst offline aus dem Gradle-Cache, sonst online; JDK 17–20 wird automatisch gesucht, u. a. in
-    `%USERPROFILE%\.jdks`, wo IntelliJ JDKs ablegt, Vorgabe mit `-Dffhub.jdk=<Pfad>`),
+    `%USERPROFILE%\.jdks`, wo IntelliJ JDKs ablegt; `-Dffhub.jdk=<Pfad>` erzwingt genau dieses JDK),
   * die **selbst erstellten Ressourcen** (`Eigene Ressourcen\…`): alles unter `src\main\resources`, was nicht
     unverändert aus der Vorlage in `shared\templates` stammt (neue oder umgefärbte Texturen, geänderte
     Sprachdateien …),

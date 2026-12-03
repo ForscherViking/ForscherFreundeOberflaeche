@@ -202,11 +202,19 @@ public final class ModBuilder {
         return 24;
     }
 
-    /** Sucht ein JDK in [min, max]; bevorzugt min (die Version, für die das Projekt gebaut wird). */
+    /**
+     * Sucht ein JDK in [min, max]; bevorzugt min (die Version, für die das Projekt gebaut wird).
+     * Mit {@code -Dffhub.jdk=<Pfad>} wird nur dieses JDK verwendet (passt es nicht: keins).
+     */
     static Path findJdk(int min, int max) {
         List<Path> candidates = new ArrayList<>();
         String override = System.getProperty("ffhub.jdk");
-        if (override != null) candidates.add(Paths.get(override));
+        if (override != null && !override.isBlank()) {
+            // Ausdrücklich vorgegebenes JDK gilt ausschließlich – sonst würde still ein anderes gewählt.
+            Path p = Paths.get(override.strip());
+            int v = jdkVersion(p);
+            return v >= min && v <= max ? p : null;
+        }
         String javaHome = System.getenv("JAVA_HOME");
         if (javaHome != null && !javaHome.isBlank()) candidates.add(Paths.get(javaHome));
         addChildren(candidates, Paths.get(System.getProperty("user.home"), ".jdks")); // von IntelliJ geladene JDKs

@@ -85,7 +85,9 @@ class ModBuilderTest {
 
     @Test
     void noSuitableJdk() throws Exception {
-        Files.writeString(jdk.resolve("release"), "JAVA_VERSION=\"21.0.1\"\n"); // zu neu für Gradle 8.3
+        // zu neu für Gradle 8.3; da ffhub.jdk gesetzt ist, zählen andere installierte JDKs nicht
+        // (auf den GitHub-Rechnern ist z. B. ein JDK 17 vorinstalliert)
+        Files.writeString(jdk.resolve("release"), "JAVA_VERSION=\"21.0.1\"\n");
         UserProfile p = project("OhneJdk", "exit 0\n");
         ModBuilder.BuildFailedException e = assertThrows(ModBuilder.BuildFailedException.class,
                 () -> ModBuilder.build(p, Progress.NONE));
