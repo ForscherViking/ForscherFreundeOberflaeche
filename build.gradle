@@ -23,6 +23,11 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    // Vollständige Fehlermeldungen im Protokoll (wichtig für GitHub Actions)
+    testLogging {
+        events 'failed', 'skipped'
+        exceptionFormat 'full'
+    }
     // Tests arbeiten in einem eigenen Datenordner statt auf dem echten Desktop.
     def sandbox = layout.buildDirectory.dir('test-sandbox').get().asFile
     doFirst { project.delete(sandbox); sandbox.mkdirs() }

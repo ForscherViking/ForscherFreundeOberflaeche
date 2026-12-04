@@ -126,7 +126,10 @@ class UpdaterTest {
         publish("2.0.5", jar, jar, keys);
         checker("2.0.0").checkOnce();
         System.clearProperty("ffhub.test.launched");
-        assertTrue(Bootstrap.launch(new String[0], store, verifier, Version.parse("2.0.0")));
+        java.net.URLClassLoader loader = Bootstrap.launchLoader(new String[0], store, verifier, Version.parse("2.0.0"));
+        assertTrue(loader != null);
+        loader.close(); // sonst ist die JAR unter Windows gesperrt und der Temp-Ordner nicht löschbar
+        Thread.currentThread().setContextClassLoader(UpdaterTest.class.getClassLoader());
         assertEquals("2.0.5", System.getProperty("ffhub.test.launched"));
         assertEquals(1, store.attempts(Version.parse("2.0.5")));
         assertFalse(Bootstrap.launch(new String[0], store, verifier, Version.parse("2.0.5")), "nicht neuer → nichts tun");

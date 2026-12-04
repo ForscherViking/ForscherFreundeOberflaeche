@@ -31,25 +31,40 @@ public final class Bootstrap {
     }
 
     static boolean launch(String[] args, UpdateStore store, UpdateVerifier verifier, Version current) {
+        return launchLoader(args, store, verifier, current) != null;
+    }
+
+    /**
+     * @return der ClassLoader der gestarteten Version (bleibt offen, solange sie läuft – unter Windows ist
+     *         die JAR dadurch gesperrt) oder {@code null}, wenn die installierte Version weiterläuft
+     */
+    static URLClassLoader launchLoader(String[] args, UpdateStore store, UpdateVerifier verifier, Version current) {
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
+        URLClassLoader loader = null;
         try {
             Optional<UpdateStore.Staged> staged = store.newestUsable(current, verifier);
-            if (staged.isEmpty()) return false;
+            if (staged.isEmpty()) return null;
 
             UpdateStore.Staged s = staged.get();
             store.recordAttempt(s.version());
-            URLClassLoader loader = new URLClassLoader("ffhub-" + s.version(),
+            loader = new URLClassLoader("ffhub-" + s.version(),
                     new URL[] {s.jar().toUri().toURL()}, ClassLoader.getPlatformClassLoader());
             Thread.currentThread().setContextClassLoader(loader);
             Class<?> main = Class.forName("com.forscherfreunde.hub.FFHub", true, loader);
             main.getMethod("main", String[].class).invoke(null, (Object) args);
-            return true;
+            return loader;
         } catch (InvocationTargetException e) {
             System.err.println("Update konnte nicht gestartet werden, nutze installierte Version: " + e.getCause());
         } catch (Throwable t) {
             System.err.println("Update-Start übersprungen: " + t);
         }
         Thread.currentThread().setContextClassLoader(previous);
-        return false;
+        // Defekte Version: JAR wieder freigeben, sonst bleibt sie unter Windows gesperrt und kann nicht aufgeräumt werden
+        if (loader != null) {
+            try {
+                loader.close();
+            } catch (java.io.IOException ignored) { }
+        }
+        return null;
     }
 }
