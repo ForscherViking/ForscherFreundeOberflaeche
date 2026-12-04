@@ -1,0 +1,44 @@
+# Führt alle Tests bei jedem Push aus – auf Linux und auf Windows (dort laufen die Camp-Laptops).
+# Ein roter Haken am Commit zeigt Probleme, bevor ein Release getaggt wird.
+name: Tests
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Tests ausführen
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon test jar
+
+      - name: Testbericht anhängen (bei Fehler)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testbericht-${{ matrix.os }}
+          path: build/reports/tests/test/
+          retention-days: 14
