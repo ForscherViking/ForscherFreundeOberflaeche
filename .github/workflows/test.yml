@@ -32,8 +32,15 @@ jobs:
       - name: Tests ausführen
         shell: bash
         run: |
+          set -o pipefail   # sonst zählt bei „gradlew | tee“ nur der Erfolg von tee
           chmod +x gradlew
-          ./gradlew --no-daemon test jar
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon test jar 2>&1 | tee build.log; then exit 0; fi
+            grep -qE "status code (429|5[0-9][0-9])|Could not (GET|HEAD|resolve)|Connection (reset|refused|timed out)|Read timed out" build.log || exit 1
+            echo "::warning::Netzwerkproblem beim Laden der Bibliotheken (Versuch $attempt/3)."
+            sleep $((attempt * 30))
+          done
+          exit 1
 
       - name: Testbericht anhängen (bei Fehler)
         if: failure()
