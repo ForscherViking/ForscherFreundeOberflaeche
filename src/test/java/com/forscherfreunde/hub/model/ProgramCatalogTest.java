@@ -3,6 +3,8 @@ package com.forscherfreunde.hub.model;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 
@@ -48,6 +50,64 @@ class ProgramCatalogTest {
         assertNotNull(broken.problem());
         assertEquals(4, broken.all().size(), "bei kaputter Datei: eingebaute Liste");
         Files.delete(ProgramCatalog.file());
+    }
+
+    private static String oldFile() throws IOException {
+        try (InputStream in = ProgramCatalogTest.class.getResourceAsStream("/programme-v2.0.7.json")) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    void upgradesFileFromOlderHubVersion() throws IOException {
+        // programme.json, wie v2.0.7 sie auf den Laptops angelegt hat: ohne Block/Item-Abfrage, 1280×720 weiß
+        String old = oldFile();
+        Program before = ProgramCatalog.parse(old).get(0);
+        assertTrue(before.imageTypes().isEmpty());
+
+        String upgraded = ProgramCatalog.upgrade(old);
+        assertNotNull(upgraded, "alte Datei wird ergänzt");
+        Program paint = ProgramCatalog.parse(upgraded).get(0);
+        assertEquals(List.of("block", "item"), paint.imageTypes().stream().map(Program.Bildtyp::folder).toList());
+        assertEquals("src/main/resources/assets/*/textures", paint.projectFolder());
+        assertEquals(16, paint.newFile().breite());
+        assertEquals(16, paint.newFile().hoehe());
+        assertTrue(paint.newFile().transparent());
+        assertNull(ProgramCatalog.upgrade(upgraded), "nur einmal");
+        assertNull(ProgramCatalog.upgrade(ProgramCatalog.defaults()), "aktuelle Standardliste bleibt unverändert");
+    }
+
+    @Test
+    void upgradeKeepsOwnChanges() {
+        String own = """
+                {"programme":[
+                  {"id":"paintnet","name":"Malen","pfade":["D:/paint/paintdotnet.exe"],
+                   "neueDatei":{"name":"bild","endung":"png","breite":32,"hoehe":32},"camps":["CampMinecraftMods"]},
+                  {"id":"eigenes","name":"Eigenes Programm"}
+                ]}""";
+        List<Program> l = ProgramCatalog.parse(ProgramCatalog.upgrade(own));
+        Program paint = l.get(0);
+        assertEquals("Malen", paint.title());
+        assertEquals(32, paint.newFile().breite(), "selbst gewählte Größe bleibt");
+        assertTrue(paint.isForCamp("CampMinecraftMods"));
+        assertFalse(paint.isForCamp("CampMinecraftAI"), "eigene Camp-Auswahl bleibt");
+        assertEquals(2, paint.imageTypes().size(), "fehlende Block/Item-Abfrage wird ergänzt");
+        assertEquals(2, l.size(), "eigene Programme bleiben, gelöschte kommen nicht zurück");
+        assertEquals("Eigenes Programm", l.get(1).title());
+    }
+
+    @Test
+    void loadUpgradesFileOnDiskWithBackup() throws IOException {
+        Files.createDirectories(ProgramCatalog.file().getParent());
+        Files.writeString(ProgramCatalog.file(), oldFile());
+        ProgramCatalog c = ProgramCatalog.load();
+        assertNull(c.problem());
+        assertEquals(2, c.all().get(0).imageTypes().size());
+        assertTrue(Files.readString(ProgramCatalog.file()).contains("\"standardStand\""));
+        java.nio.file.Path bak = ProgramCatalog.file().resolveSibling("programme.json.bak");
+        assertTrue(Files.exists(bak), "Sicherung der alten Datei");
+        Files.delete(ProgramCatalog.file());
+        Files.delete(bak);
     }
 
     @Test

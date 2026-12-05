@@ -93,6 +93,11 @@ erstellen, landet in ihrem Profil unter `Meine Dateien\<Programm>` (z. B. `…\M
 `ordner`, `neueDatei` (leere Datei anlegen: Größe, `transparent`), `bildtypen` (Abfrage vor dem Anlegen, z. B.
 Block/Item → Unterordner), `projektOrdner` (bei Code-Camps direkt dorthin speichern; `*` = beliebiger Ordner),
 `strengeNamen`, `dateiendungen`, `webAdresse`, `camps` (leer = alle Profile).
+Eine `programme.json` aus einer älteren Hub-Version wird beim ersten Öffnen **einmalig automatisch ergänzt**:
+Programme der Standardliste bekommen fehlende neue Felder (z. B. die Block/Item-Abfrage und den Projekt-Texturordner
+für Paint.NET), und die alte Vorgabe „1280×720, weiß“ wird durch „16×16, transparent“ ersetzt. Selbst geänderte
+Werte, eigene und gelöschte Programme bleiben, wie sie sind; die alte Datei liegt als `programme.json.bak` daneben.
+Danach steht `"standardStand"` in der Datei.
 Für die SPIKE-Desktop-App ist noch kein Pfad eingetragen – bitte den Installationspfad der Laptops ergänzen.
 
 ## IntelliJ / Minecraft starten
